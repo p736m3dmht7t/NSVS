@@ -13,6 +13,7 @@ from astropy.utils import iers
 
 
 DATA_DIR = Path("data")
+OUTPUT_DIR = Path("output")
 SKYDOT_PATH = DATA_DIR / "skydot.dat"
 FRAMES_PATH = DATA_DIR / "frames.dat"
 OBSERVATION_PATHS = (
@@ -29,12 +30,14 @@ OBSERVATORY = EarthLocation.from_geodetic(
 HEADER = (
     "JD_UTC HJD_UTC BJD_TDB Object Frame oRA oDE magcorr e_magcorr Flags"
 )
+ALLOWED_MEASUREMENT_FLAGS = {0, 2}
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Extract NSVS observations for one or more object IDs and prepend "
+            "Extract NSVS observations for one or more object IDs, keep only "
+            "80 second exposures with measurement Flags in {0, 2}, and prepend "
             "JD_UTC, HJD_UTC, and BJD_TDB to each output row."
         )
     )
@@ -101,23 +104,20 @@ def extract_rows_for_id(object_id: int) -> list[str]:
                 fields = line.split()
                 if len(fields) != 7:
                     raise ValueError(f"Malformed observation row: {line!r}")
-                _, frame_id, *_ = fields
+                _, frame_id, *_prefix, flags = fields
                 _, exp_time = get_frame_info(int(frame_id))
                 if exp_time != 80.0:
                     continue
+                if int(flags) not in ALLOWED_MEASUREMENT_FLAGS:
+                    continue
                 output_rows.append(format_observation_row(coord, line))
-
-    if not output_rows:
-        raise ValueError(
-            f"Object ID {object_id} was not found in "
-            f"{', '.join(str(path) for path in OBSERVATION_PATHS)}"
-        )
 
     return output_rows
 
 
 def write_output(object_id: int, rows: list[str]) -> Path:
-    output_path = DATA_DIR / f"NSVS_{object_id}_Observations.dat"
+    OUTPUT_DIR.mkdir(exist_ok=True)
+    output_path = OUTPUT_DIR / f"NSVS_{object_id}_Observations.dat"
     contents = "\n".join([HEADER, *rows]) + "\n"
     output_path.write_text(contents, encoding="ascii")
     return output_path
