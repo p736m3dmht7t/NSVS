@@ -8,19 +8,46 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 import gzip
 from pathlib import Path
+import re
 import shutil
 import sys
 import urllib.error
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 import urllib.request
 
 
 DEFAULT_BASE_URL = "https://vizier.cfa.harvard.edu/ftp/cats/II/287/"
 DEFAULT_DATA_DIR = Path("data")
+ALLOWED_URL_SCHEMES = frozenset({"http", "https"})
+FIELD_NAME_PATTERN = re.compile(r"^[0-9]{3}[a-d]$")
 CHUNK_SIZE = 1024 * 1024
 REQUEST_TIMEOUT = 60
 INCOMPLETE_FIELDS = {"104a"}
 USER_AGENT = "download_nsvs_data_files.py"
+
+
+def validate_http_url(url: str, *, label: str = "URL") -> str:
+    """Ensure url uses http or https with a non-empty network location."""
+    parsed = urlparse(url)
+    if parsed.scheme.lower() not in ALLOWED_URL_SCHEMES or not parsed.netloc:
+        raise ValueError(
+            f"Invalid {label} {url!r}: must use http:// or https:// with a host"
+        )
+    return url
+
+
+def validate_base_url(base_url: str) -> str:
+    """Validate --base-url and normalize it with a single trailing slash."""
+    return validate_http_url(base_url, label="--base-url").rstrip("/") + "/"
+
+
+def validate_field_name(field: str) -> str:
+    """Ensure an NSVS field name matches the expected NNNa..NNNd format."""
+    if not FIELD_NAME_PATTERN.fullmatch(field):
+        raise ValueError(
+            f"Invalid NSVS field name {field!r}: expected 3 digits followed by a-d"
+        )
+    return field
 
 
 @dataclass(frozen=True)
@@ -33,6 +60,9 @@ class FieldRange:
     nobj: int
     ra_deg: float
     dec_deg: float
+
+    def __post_init__(self) -> None:
+        validate_field_name(self.field)
 
 
 def parse_args() -> argparse.Namespace:
@@ -91,6 +121,12 @@ def parse_fields_lines(lines: Iterable[str]) -> list[FieldRange]:
             )
 
         field = parts[0].strip()
+        try:
+            validate_field_name(field)
+        except ValueError as exc:
+            raise ValueError(
+                f"Malformed fields.dat row on line {line_num}: {exc}"
+            ) from exc
         ra_deg = float(parts[1].strip())
         dec_deg = float(parts[2].strip())
         nobj = int(parts[6].strip())
@@ -144,6 +180,7 @@ def _format_mib(num_bytes: int) -> str:
 
 def fetch_text(url: str) -> str:
     """Fetch a small text resource from a URL into memory."""
+    validate_http_url(url)
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=REQUEST_TIMEOUT) as response:
         return response.read().decode("ascii")
@@ -151,6 +188,7 @@ def fetch_text(url: str) -> str:
 
 def download_file(url: str, dest: Path) -> None:
     """Stream-download a URL to dest via a temporary .part file."""
+    validate_http_url(url)
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = dest.with_name(dest.name + ".part")
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
@@ -305,7 +343,11 @@ def load_fields(
 
 def main() -> int:
     args = parse_args()
-    base_url = args.base_url.rstrip("/") + "/"
+    try:
+        base_url = validate_base_url(args.base_url)
+    except ValueError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        return 1
 
     try:
         field_ranges = load_fields(

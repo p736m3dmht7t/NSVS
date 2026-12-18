@@ -111,3 +111,7 @@ Data are retrieved from VizieR Catalog [`II/287`](https://vizier.cfa.harvard.edu
 If you use NSVS data in published work, please include the official acknowledgment from `data/ReadMe`:
 
 > This publication makes use of the data from the Northern Sky Variability Survey created jointly by the Los Alamos National Laboratory and University of Michigan. The NSVS was funded by the Department of Energy, the National Aeronautics and Space Administration, and the National Science Foundation.
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
