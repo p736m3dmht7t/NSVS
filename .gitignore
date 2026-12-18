@@ -3,5 +3,7 @@
 /data/*
 !/data/ReadMe
 !/data/.gitkeep
+!/data/fields.dat
+!/data/frames.dat
 
 /.vscode/
