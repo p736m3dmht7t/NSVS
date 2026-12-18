@@ -4,7 +4,9 @@
 !/data/ReadMe
 !/data/.gitkeep
 !/data/fields.dat
-!/data/frames.dat
+
+/output/*
+!/output/.gitkeep
 
 /.vscode/
 .DS_Store

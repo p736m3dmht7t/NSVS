@@ -16,12 +16,11 @@ Tools for downloading Northern Sky Variability Survey (NSVS / SkyDOT, VizieR cat
 ├── extract_nsvs_observations.py  # Extracts filtered, time-corrected observations per NSVS ID
 ├── data/                         # Local NSVS catalog, frame, and field observation files
 │   ├── ReadMe                    # VizieR II/287 format documentation
-│   ├── fields.dat                # Survey field definitions (644 fields)
-│   └── frames.dat                # Frame metadata (184,006 frames)
+│   └── fields.dat                # Survey field definitions (644 fields)
 └── output/                       # Extracted CSV-formatted observation files
 ```
 
-Large downloaded files (`data/skydot.dat`, `data/skydotID_*.dat`, and `.gz` archives) are ignored by `.gitignore`.
+Large downloaded files (`data/skydot.dat`, `data/frames.dat`, `data/skydotID_*.dat`, and `.gz` archives) and extracted files under `output/` are ignored by `.gitignore`.
 
 ## Requirements
 
