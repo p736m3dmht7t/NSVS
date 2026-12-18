@@ -3,3 +3,5 @@
 /data/*
 !/data/ReadMe
 !/data/.gitkeep
+
+/.vscode/

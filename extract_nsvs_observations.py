@@ -3,23 +3,24 @@
 from __future__ import annotations
 
 import argparse
+from functools import lru_cache
 import linecache
 from pathlib import Path
+import sys
 
 import astropy.units as u
 from astropy.coordinates import EarthLocation, SkyCoord
 from astropy.time import Time
 from astropy.utils import iers
 
+from download_nsvs_data_files import FieldRange, find_field_for_id, parse_fields_lines
+
 
 DATA_DIR = Path("data")
 OUTPUT_DIR = Path("output")
+FIELDS_PATH = DATA_DIR / "fields.dat"
 SKYDOT_PATH = DATA_DIR / "skydot.dat"
 FRAMES_PATH = DATA_DIR / "frames.dat"
-OBSERVATION_PATHS = (
-    DATA_DIR / "skydotID_066c.dat",
-    DATA_DIR / "skydotID_090d.dat",
-)
 
 OBSERVATORY = EarthLocation.from_geodetic(
     lon=-(106 + 15 / 60 + 13 / 3600) * u.deg,
@@ -94,25 +95,50 @@ def format_observation_row(coord: SkyCoord, raw_row: str) -> str:
     )
 
 
-def extract_rows_for_id(object_id: int) -> list[str]:
+@lru_cache(maxsize=1)
+def load_field_ranges() -> list[FieldRange]:
+    """Load NSVS field ID ranges from fields.dat."""
+    if not FIELDS_PATH.exists():
+        raise FileNotFoundError(
+            f"Missing {FIELDS_PATH}. Run download_nsvs_data_files.py to fetch NSVS catalog files."
+        )
+    return parse_fields_lines(FIELDS_PATH.read_text(encoding="ascii").splitlines())
+
+
+def get_observation_path(object_id: int) -> tuple[FieldRange, Path]:
+    """Resolve the field range and observation file path for an NSVS object ID."""
+    field_range = find_field_for_id(load_field_ranges(), object_id)
+    obs_path = DATA_DIR / f"skydotID_{field_range.field}.dat"
+    if not obs_path.exists():
+        raise FileNotFoundError(
+            f"Missing {obs_path} for NSVS {object_id} (field {field_range.field}). "
+            f"Run: ./download_nsvs_data_files.py {object_id}"
+        )
+    return field_range, obs_path
+
+
+def extract_rows_for_id(
+    object_id: int, observation_path: Path | None = None
+) -> list[str]:
+    if observation_path is None:
+        _, observation_path = get_observation_path(object_id)
     coord = get_object_coord(object_id)
     output_rows: list[str] = []
 
-    for path in OBSERVATION_PATHS:
-        with path.open("r", encoding="ascii") as handle:
-            for line in handle:
-                if not line.startswith(f"{object_id:8d}"):
-                    continue
-                fields = line.split()
-                if len(fields) != 7:
-                    raise ValueError(f"Malformed observation row: {line!r}")
-                _, frame_id, *_prefix, flags = fields
-                _, exp_time = get_frame_info(int(frame_id))
-                if exp_time not in ALLOWED_EXPOSURE_TIMES:
-                    continue
-                if int(flags) not in ALLOWED_MEASUREMENT_FLAGS:
-                    continue
-                output_rows.append(format_observation_row(coord, line))
+    with observation_path.open("r", encoding="ascii") as handle:
+        for line in handle:
+            if not line.startswith(f"{object_id:8d}"):
+                continue
+            fields = line.split()
+            if len(fields) != 7:
+                raise ValueError(f"Malformed observation row: {line!r}")
+            _, frame_id, *_prefix, flags = fields
+            _, exp_time = get_frame_info(int(frame_id))
+            if exp_time not in ALLOWED_EXPOSURE_TIMES:
+                continue
+            if int(flags) not in ALLOWED_MEASUREMENT_FLAGS:
+                continue
+            output_rows.append(format_observation_row(coord, line))
 
     return output_rows
 
@@ -130,14 +156,21 @@ def main() -> int:
 
     args = parse_args()
     for object_id in args.ids:
-        coord = get_object_coord(object_id)
-        print(
-            f"NSVS {object_id}: RA = {coord.ra.deg:.5f} deg "
-            f"({coord.ra.to_string(unit=u.hourangle, sep=':', precision=2, pad=True)}), "
-            f"Dec = {coord.dec.deg:+.5f} deg "
-            f"({coord.dec.to_string(unit=u.deg, sep=':', precision=1, alwayssign=True, pad=True)})"
-        )
-        rows = extract_rows_for_id(object_id)
+        try:
+            field_range, observation_path = get_observation_path(object_id)
+            coord = get_object_coord(object_id)
+            print(
+                f"NSVS {object_id} (field {field_range.field}, {observation_path}): "
+                f"RA = {coord.ra.deg:.5f} deg "
+                f"({coord.ra.to_string(unit=u.hourangle, sep=':', precision=2, pad=True)}), "
+                f"Dec = {coord.dec.deg:+.5f} deg "
+                f"({coord.dec.to_string(unit=u.deg, sep=':', precision=1, alwayssign=True, pad=True)})"
+            )
+            rows = extract_rows_for_id(object_id, observation_path)
+        except (FileNotFoundError, ValueError) as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            return 1
+
         output_path = write_output(object_id, rows)
         print(f"Wrote {len(rows)} observations to {output_path}")
 
